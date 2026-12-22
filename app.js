@@ -295,7 +295,7 @@ document.addEventListener('keydown',e=>{
 });
 // The hosted edition includes a redacted copy. A standalone copy can also open
 // the reader's own 182-page PDF in memory without sending it to a server.
-const bundledGuide=false;
+const bundledGuide=true;
 const reader=$('#reader');
 const pageList=Array.from({length:182},(_,i)=>{
  const p=i+1;

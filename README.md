@@ -32,13 +32,13 @@ The first MCQs in each topic preserve the original quiz order and answer choices
 | 12. Nonprofits in Global Perspectives | 12 | 46 | 46 | 104 |
 | **Total** | **118** | **441** | **441** | **1,000** |
 
-## Study guide and privacy
+## Study guide and progress
 
-Page references use the 182-page PDF numbering, including the front cover. The public repository contains the practice questions and page-specific review notes. To see the original pages, choose the matching guide PDF once per visit in the reader. The file stays in memory on your device. Browser storage keeps study and quiz progress, bookmarks and your last page on this device. The site has no account system or analytics.
+Page references use the 182-page PDF numbering, including the front cover. The full [study guide](guide.pdf) is included. Select a page reference in an explanation to read it, then close the reader to resume the same question. Browser storage keeps study and quiz progress, bookmarks and your last page on this device. The site has no account system or analytics.
 
 ## Running the site
 
-Serve the repository root over HTTP, for example with `python3 -m http.server 8000`, then visit [localhost](http://localhost:8000). No package installation or build is required. The repository is ready for static hosting from the root of the main branch. The server must serve JavaScript modules with the correct MIME type.
+Serve the repository root over HTTP, for example with `python3 -m http.server 8000`, then visit [localhost](http://localhost:8000). No package installation or build is required. The site uses static files in the repository root. The server must serve JavaScript modules with the correct MIME type.
 
 Run `node validate.cjs` to check the questions and source-page coverage. The bank uses stable IDs. Each entry has a topic `t`, concept `label`, question `q`, options `o`, zero-based answer `a`, explanation `e` and lesson pages `p`. The optional `quiz` field identifies the original quiz page. The optional `source` field preserves the guide’s adaptation tag.
 
