@@ -2,6 +2,7 @@
 const $=s=>document.querySelector(s);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
+ shuffle:'M3 6h2c6 0 8 12 14 12h2m-4-4 4 4-4 4M3 18h2c2 0 3-1 5-4M14 9c2-3 3-3 5-3h2m-4-4 4 4-4 4',
  book:'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
  layers:'M2 7 12 2l10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
  cards:'M4 6h14v15H4zM8 3h13v14M8 11h6M8 15h4',
@@ -30,7 +31,7 @@ const types={mcq:'Multiple choice',tf:'True / False'};
 const key=(t=data.topic,f=data.type,m=data.mode)=>[t,f,m].join('-');
 function session(k=key()){return data.sessions[k]??={at:1,answers:{},hidden:false,done:false,filter:'all'}}
 const answered=(s,q)=>Object.hasOwn(s.answers,q.id);
-const outcome=(s,q,m=data.mode)=>!answered(s,q)?'blank':m==='quiz'&&!s.done?'chosen':s.answers[q.id]===-1?'shown':s.answers[q.id]===q.a?'correct':'wrong';
+const outcome=(s,q,m=s.mode||data.mode)=>!answered(s,q)?'blank':m==='quiz'&&!s.done?'chosen':s.answers[q.id]===-1?'shown':s.answers[q.id]===q.a?'correct':'wrong';
 let tab='practice',query='',category='all',bankTopic='all',bankType='all',limit=36,lastView='',noticeTimer;
 function toast(text){clearTimeout(noticeTimer);$('#toast').textContent=text;$('#toast').classList.add('visible');noticeTimer=setTimeout(()=>$('#toast').classList.remove('visible'),2400)}
 function select(label,id,entries,val,cls=''){
@@ -79,27 +80,33 @@ function bookmark(q){
 function numGrid(list,s,q){
  return list.map(x=>'<button data-do="jump" data-value="'+x.n+'" class="cell '+outcome(s,x)+'" '+(x===q?'aria-current="step"':'')+' aria-label="Question '+x.n+', '+({blank:'unanswered',chosen:'answered',correct:'correct',wrong:'incorrect',shown:'revealed'})[outcome(s,x)]+'">'+x.n+'</button>').join('')
 }
-function navigatorPanel(list,s,q){
- const len=deck().length,n=deck().filter(x=>answered(s,x)).length;
- const locked=data.mode==='quiz'&&!s.done;
- return `<aside class="panel navigator" id="navigator">
- <div class="aside-heading"><h2>Questions</h2><span class="muted">${n} / ${len} ${data.mode==='study'?'reviewed':'answered'}</span></div>
+function navigatorPanel(list,s,q,all,exam){
+ const len=all.length,n=all.filter(x=>answered(s,x)).length;
+ const mode=s.mode||data.mode,locked=mode==='quiz'&&!s.done;
+ const c=exam&&Shuffle.stats(exam,examIndex);
+ const examButton=exam&&(s.done?'<button class="btn light full" data-do="exam-results">View results</button>':
+ (c.answered<c.total?'<button class="btn light full" data-do="exam-next">Next unanswered</button>':'')+
+ '<button class="btn primary full" data-do="exam-finish">Finish exam</button>');
+ return `<aside class="panel navigator${exam?' exam-nav':''}" id="navigator">
+ <div class="aside-heading"><h2>Questions</h2><span class="muted">${n} / ${len} ${mode==='study'?'reviewed':'answered'}</span></div>
  <div class="meter"><i style="width:${n/len*100}%"></i></div>
  <form class="jump" id="jump"><label for="number">Go to</label><input inputmode="numeric" type="number" min="1" max="${len}" required placeholder="1 – ${len}" id="number" aria-label="Question number"><button class="btn light">Go</button></form>
  <div class="numbers">${numGrid(list,s,q)||'<span class="muted">No matching questions</span>'}</div>
- <div class="legend">${locked?'<span><i class="chosen"></i>Answered</span>':'<span><i class="correct"></i>Correct</span><span><i class="wrong"></i>Incorrect</span>'+(deck().some(x=>s.answers[x.id]===-1)?'<span><i class="shown"></i>Revealed</span>':'')}<span><i class="blank"></i>Unanswered</span></div>
+ <div class="legend">${locked?'<span><i class="chosen"></i>Answered</span>':'<span><i class="correct"></i>Correct</span><span><i class="wrong"></i>Incorrect</span>'+(all.some(x=>s.answers[x.id]===-1)?'<span><i class="shown"></i>Revealed</span>':'')}<span><i class="blank"></i>Unanswered</span></div>
  <div class="switchline"><label for="hide">Hide unanswered</label><input type="checkbox" role="switch" id="hide" ${s.hidden?'checked':''}></div>
- ${!locked?select('Filter questions','filter',[['all','All questions'],...(data.type==='mcq'?[['original','From the guide'],['added','Extra practice']]:[]),['saved','Bookmarks'],['missed','Incorrect answers']],s.filter):''}
- ${locked?'<button class="btn primary full" data-do="finish">Finish quiz</button>':'<button class="link reset" data-do="reset">'+icon('reset')+(s.done?'Retake quiz':'Restart section')+'</button>'}
+ ${!locked&&!exam?select('Filter questions','filter',[['all','All questions'],...(data.type==='mcq'?[['original','From the guide'],['added','Extra practice']]:[]),['saved','Bookmarks'],['missed','Incorrect answers']],s.filter):''}
+ ${exam?examButton:locked?'<button class="btn primary full" data-do="finish">Finish quiz</button>':'<button class="link reset" data-do="reset">'+icon('reset')+(s.done?'Retake quiz':'Restart section')+'</button>'}
  </aside>`
 }
-function practice(){
- const s=session(),all=deck(),list=all.filter(q=>matches(q,s));
- const q=list.find(x=>x.n===s.at)||list[0],quiz=data.mode==='quiz',live=quiz&&!s.done;
+function practice(exam=null){
+ const {s,all}=exam?Shuffle.sectionView(exam,examIndex):{s:session(),all:deck()};
+ const list=all.filter(q=>matches(q,s));
+ const q=list.find(x=>x.n===s.at)||list[0],quiz=!!exam||data.mode==='quiz',live=quiz&&!s.done;
  let card='';
  if(!q)card='<section class="panel empty" id="question" tabindex="-1"><h2>No questions match these filters</h2><p>'+(s.hidden?'Unanswered questions are hidden. Revealed answers do not count as attempts.':'Choose a different filter or practice the full section.')+'</p><button class="btn primary" data-do="clear">Show all questions</button></section>';
  else{
   s.at=q.n;
+  if(exam&&exam.sections[exam.type].at!==q.n){exam.sections[exam.type].at=q.n;saveExam(exam)}
   const pos=list.indexOf(q),reveal=s.done||!quiz&&answered(s,q),picked=s.answers[q.id];
   const opts=q.o.map((ans,i)=>{
    const chosen=picked===i,state=reveal?(i===q.a?'correct':chosen?'wrong':''):chosen?'chosen':'';
@@ -107,21 +114,25 @@ function practice(){
    return `<button class="answer ${state}" data-do="choose" data-value="${i}" aria-pressed="${chosen}" ${reveal?'disabled':''}><span class="letter">${q.type==='mcq'?'ABCD'[i]:i===0?'T':'F'}</span><span>${esc(ans)}</span>${marker}</button>`;
   }).join('');
   const last=pos===list.length-1;
+  const nextSection=exam&&exam.type==='mcq'&&exam.sections.tf.ids.length;
+  const lastAction=nextSection?'<button class="btn primary" data-do="exam-type" data-value="tf">True / False →</button>':
+   live?'<button class="btn primary" data-do="'+(exam?'exam-finish':'finish')+'">Finish '+(exam?'exam':'quiz')+'</button>':
+   '<button class="btn primary" data-do="'+(exam?'exam-results':'summary')+'">View results</button>';
   card=`<section class="panel quizcard" id="question" tabindex="-1">
   <div class="qhead"><span class="position">Question ${q.n} <span>of ${all.length}</span></span>
-  <span class="tag">${q.quiz?'From the guide':'Extra practice'}</span>${bookmark(q)}</div>
+  <span class="tag">${exam?'Topic '+q.t:q.quiz?'From the guide':'Extra practice'}</span>${bookmark(q)}</div>
   <h2>${esc(q.q)}</h2>
   <div class="answers ${q.type}" role="group" aria-label="Answers">${opts}</div>
   ${reveal?answerKey(q,s):''}
   <div class="actions">
   <button class="btn light" data-do="jump" data-value="${list[pos-1]?.n||1}" ${pos===0?'disabled':''}>Previous</button>
   ${!quiz&&!reveal?'<button class="link" data-do="reveal">'+icon('eye')+'Show answer</button>':!quiz&&reveal?'<button class="link" data-do="retry">'+icon('reset')+'Try again</button>':''}
-  ${!last?'<button class="btn primary" data-do="jump" data-value="'+list[pos+1].n+'">Next question</button>':live?'<button class="btn primary" data-do="finish">Finish quiz</button>':'<button class="btn primary" data-do="summary">View results</button>'}
+  ${!last?'<button class="btn primary" data-do="jump" data-value="'+list[pos+1].n+'">Next question</button>':lastAction}
   </div></section>`;
  }
  const title=live?'Answers and explanations appear after you finish. You can change any selection before then.':s.done?'Quiz submitted. Review the answers below or retake this section.':'';
  const info=title?'<div class="info">'+icon('quiz')+'<span>'+title+'</span>'+(s.done?'<button class="link" data-do="summary">View results</button>':'')+'</div>':'';
- return toolbar()+info+'<div class="layout">'+card+navigatorPanel(list,s,q)+'</div>';
+ return (exam?examToolbar(exam):toolbar()+info)+'<div class="layout">'+card+navigatorPanel(list,s,q,all,exam)+'</div>';
 }
 function counts(t,f,m){
  const list=deck(t,f),s=session(key(t,f,m));
@@ -177,16 +188,26 @@ function progressPage(){
  '<div class="progress-table">'+results.map((pair,i)=>'<div class="progressrow"><div><small>Topic '+(i+1)+'</small><h3>'+esc(topics[i+1])+'</h3></div>'+pair.map((c,j)=>'<button data-do="section" data-value="'+(i+1)+'-'+(j?'tf':'mcq')+'"><span>'+types[j?'tf':'mcq']+'<b>'+(m==='quiz'&&c.done?c.correct+' / '+c.len+' correct':c.reviewed+' / '+c.len)+'</b></span><span class="meter"><i style="width:'+100*(c.done?c.correct:c.reviewed)/c.len+'%"></i></span></button>').join('')+'</div>').join('')+'</div>';
 }
 function render(){
- const title={practice:'Practice',bank:'Question bank',progress:'Progress'}[tab];
+ const title={practice:'Practice',exams:activeExam?'Shuffle '+activeExam.id:'Shuffled exams',bank:'Question bank',progress:'Progress'}[tab];
  document.title=title+' · GS 372 | Studybank';
  $('#guide').href='#page/'+data.page;
  document.querySelectorAll('[data-tab]').forEach(a=>{if(a.dataset.tab===tab)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
- $('#app').innerHTML=tab==='practice'?practice():tab==='bank'?bankPage():progressPage();
+ $('#hero').hidden=!!activeExam;
+ $('#app').innerHTML=tab==='exams'?(activeExam?practice(activeExam):examDashboard()):tab==='practice'?practice():tab==='bank'?bankPage():progressPage();
+ if(tab==='exams'&&!activeExam)updateBuilder();
+ if(activeExam){
+  const grid=$('.exam-nav .numbers'),cell=$('.exam-nav [aria-current="step"]');
+  if(cell&&grid.scrollHeight>grid.clientHeight){
+   grid.scrollTop=cell.getBoundingClientRect().top-grid.getBoundingClientRect().top-(grid.clientHeight-cell.offsetHeight)/2;
+  }
+ }
+ $('#notice').textContent=tab==='exams'&&examStorageError?'Browser storage is unavailable or full. New exam progress may be lost when you close this page.':'';
  if(tab==='bank')showMatches();
- const path=tab==='practice'?'practice/'+data.topic+'/'+data.type+'/'+session().at+'/'+data.mode:tab;
+ const path=tab==='practice'?'practice/'+data.topic+'/'+data.type+'/'+session().at+'/'+data.mode:activeExam?'exams/'+activeExam.id:tab;
  lastView='#'+path;
  if(location.hash!==lastView)history.replaceState(null,'',lastView);
- persist();
+ if(tab!=='exams')persist();
+ else $('#storage').textContent=examStorageError?'Exam progress may be temporary':'Shuffles saved on this device';
 }
 function route(){
  const [view,t,f,n,m]=location.hash.slice(1).split('/');
@@ -196,18 +217,25 @@ function route(){
   openGuide(+t);return
  }
  if($('#reader').open)$('#reader').close();
- tab=['practice','bank','progress'].includes(view)?view:'practice';
+ tab=['practice','bank','progress','exams'].includes(view)?view:'practice';
+ activeExam=null;
+ if(tab==='exams'){
+  loadExamList();
+  activeExam=examList.get(+t)||null;
+  if(t&&!activeExam)toast('Shuffle unavailable in this browser');
+ }
  if(tab==='practice'&&topics[+t]&&['mcq','tf'].includes(f)&&['quiz','study'].includes(m)){
   const list=deck(+t,f); if(+t===data.topic&&f===data.type&&m===data.mode&&+n===session().at){render();return} goQuestion(list[+n-1]||list[0],m,false);return
  }
  render()
 }
 function dispatch(cmd,v){
+ if(cmd.startsWith('exam-')||activeExam&&['jump','choose','clear'].includes(cmd))return examAction(cmd,v);
  const s=session(),q=deck()[s.at-1],live=data.mode==='quiz'&&!s.done;
  switch(cmd){
  case 'type':data.type=v;break;
  case 'mode':data.mode=v;break;
- case 'save':data.saved[v]=!data.saved[v];toast(data.saved[v]?'Question bookmarked':'Bookmark removed');break;
+ case 'save':data.saved[v]=!data.saved[v];if(activeExam)persist();toast(data.saved[v]?'Question bookmarked':'Bookmark removed');break;
  case 'jump':goQuestion(deck()[+v-1]);return;
  case 'clear':s.filter='all';s.hidden=false;break;
  case 'open':goQuestion(bank.find(x=>x.id===v),'study');return;
@@ -261,6 +289,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
  const id=e.target.id,v=e.target.value;
  if(id==='topic')data.topic=+v;
+ else if(id==='hide'&&activeExam){examAction('exam-hide',e.target.checked);return}
  else if(id==='hide')session().hidden=e.target.checked;
  else if(id==='filter')session().filter=v;
  else if(id==='bankTopic')bankTopic=v;
@@ -274,7 +303,8 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;limit=36;showMatches()}});
 document.addEventListener('submit',e=>{
  e.preventDefault();
- if(e.target.id==='jump')goQuestion(deck()[+$('#number').value-1]);
+ if(e.target.id==='new-exam')startExam();
+ else if(e.target.id==='jump')dispatch('jump',$('#number').value);
  else if(e.target.id==='pageJump')openGuide(+$('#pg').value)
 });
 document.addEventListener('keydown',e=>{
@@ -282,13 +312,15 @@ document.addEventListener('keydown',e=>{
  if($('#reader').open){
   if(['ArrowLeft','ArrowRight'].includes(e.key))openGuide(data.page+(e.key==='ArrowLeft'?-1:1));return
  }
- if(tab!=='practice'||!$('#question'))return;
- const q=deck()[session().at-1];
+ if((tab!=='practice'&&!activeExam)||!$('#question')||!$('.answer'))return;
+ const {s,all}=activeExam?Shuffle.sectionView(activeExam,examIndex):{s:session(),all:deck()};
+ const q=all[s.at-1];
  const k=e.key.toLowerCase();
- if(['ArrowLeft','ArrowRight'].includes(k)){
-  const list=deck().filter(x=>matches(x,session()));
-  goQuestion(list[list.indexOf(q)+(k==='ArrowLeft'?-1:1)])
- }else if(q&&!e.repeat&&$('.answer')){
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){
+  const list=all.filter(x=>matches(x,s));
+  const dest=list[list.indexOf(q)+(e.key==='ArrowLeft'?-1:1)];
+  if(dest)dispatch('jump',dest.n)
+ }else if(q&&!e.repeat){
   const choice=(q.type==='mcq'?['a','b','c','d']:['t','f']).indexOf(k);
   if(choice>=0)dispatch('choose',choice)
  }
