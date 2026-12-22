@@ -18,20 +18,74 @@ function icon(i){return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true
 document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
 $('#total').textContent=bank.length.toLocaleString('en-US')+' questions';
 const storageKey='studybank.gs372.1';
-let data={topic:1,type:'mcq',mode:'study',sessions:{},saved:{},page:1}, temporary=false;
+let data={order:'original',includeNumbers:true,topic:1,type:'mcq',mode:'study',sessions:{},saved:{},page:1}, temporary=false;
 try{Object.assign(data,JSON.parse(localStorage.getItem(storageKey)||'{}'))}catch{temporary=true}
 function persist(){
  try{localStorage.setItem(storageKey,JSON.stringify(data))}catch{temporary=true}
  $('#storage').textContent=temporary?'Progress is temporary in this browser':'Progress saved on this device';
 }
+Priority.apply(bank);
 const decks={};
 bank.forEach(q=>{q.type=q.o.length===2?'tf':'mcq';let list=decks[q.t+q.type]??=[];q.n=list.push(q)});
-const deck=(t=data.topic,f=data.type)=>decks[t+f]||[];
-const types={mcq:'Multiple choice',tf:'True / False'};
-const key=(t=data.topic,f=data.type,m=data.mode)=>[t,f,m].join('-');
-function session(k=key()){return data.sessions[k]??={at:1,answers:{},hidden:false,done:false,filter:'all'}}
+const types={mcq:'Multiple choice',tf:'True / False',num:'Numbers'};
+const orders=[['original','Original order'],['ranked','Most likely first'],['top','High priority only']];
+const fullKey=(t,f,m)=>[t,f,m].join('-');
+function key(t=data.topic,f=data.type,m=data.mode){
+ return fullKey(t,f,m)+(f!=='num'&&!data.includeNumbers?'-nonnum':'')+(data.order==='top'?'-top':'');
+}
+const cachedDecks=new Map();
+function deck(t=data.topic,f=data.type){
+ const k=key(t,f,'items')+data.order;
+ if(cachedDecks.has(k))return cachedDecks.get(k);
+ const numeric=f==='num';
+ let list=numeric?[...decks[t+'mcq'],...decks[t+'tf']].filter(q=>NumberItems.has(q.id)):
+   decks[t+f].filter(q=>data.includeNumbers||!NumberItems.has(q.id));
+ if(data.order!=='original'){
+  list.sort((a,b)=>numeric?a.numericRank-b.numericRank:a.rank-b.rank);
+  if(data.order==='top')list=list.filter(q=>(numeric?q.numericTier:q.tier)==='High');
+ }
+ list=list.map((q,i)=>({...q,n:i+1}));
+ cachedDecks.set(k,list);
+ return list;
+}
+function record(k){return data.sessions[k]??={at:1,answers:{},hidden:false,done:false,filter:'all'}}
+function studyAnswers(q){return record(fullKey(q.t,q.type,'study')).answers}
+function session(k){
+ if(k!==undefined)return record(k);
+ const s=record(key());
+ if((s.order||'original')!==data.order){
+  s.positions??={};
+  s.positions[s.order||'original']=s.at;
+  s.at=s.positions[data.order]||1;
+  s.order=data.order;
+ }
+ // Filtered study views read the same answer IDs as their parent chapters.
+ if(data.mode==='study'&&(key()!==fullKey(data.topic,data.type,'study')||data.type==='num')){
+  s.answers={};
+  for(const q of deck()){
+   const a=studyAnswers(q);
+   if(Object.hasOwn(a,q.id))s.answers[q.id]=a[q.id];
+  }
+ }
+ return s;
+}
+function priorityControls(isBank=false){
+ const control=select('Exam priority',isBank?'bankOrder':'order',orders,isBank?bankOrder:data.order);
+ const numbers=isBank?'':data.type==='num'?'<small>MCQs and true/false questions about figures, dates and calculations</small>':
+   '<label class="include-num"><input id="includeNumbers" type="checkbox" '+(data.includeNumbers?'checked':'')+'>Include number questions</label>';
+ return '<div class="priority-controls">'+control+numbers+'<button class="link" data-do="ranking">How ranks work</button></div>';
+}
+function rankHelp(){
+ const links=Priority.reviews[data.topic].map(p=>'<a class="cite" href="#page/'+p+'">Review p. '+p+'</a>').join('');
+ ask('Exam priority','<p>These are study estimates based on the guide’s exam traps, practice quizzes and learning objectives. They are not instructor predictions.</p><p>Each topic ranks MCQs and true/false separately. High priority covers the first 12 MCQs and 8 true/false items. Medium and lower ranks cover supporting concepts and narrower details.</p><p>Numbers has its own ranking, with calculations first and the top third marked high. Ranked views use the displayed order for question numbers.</p>'+(tab==='practice'?'<div class="refs">'+links+'</div>':''),[['cancel','Close','primary']]);
+}
+function rankTag(q,numeric=false){
+ const rank=numeric?q.numericRank:q.rank, tier=numeric?q.numericTier:q.tier;
+ return '<span class="rank-tag '+tier+'">#'+rank+' · '+tier+'</span>';
+}
 const answered=(s,q)=>Object.hasOwn(s.answers,q.id);
 const outcome=(s,q,m=s.mode||data.mode)=>!answered(s,q)?'blank':m==='quiz'&&!s.done?'chosen':s.answers[q.id]===-1?'shown':s.answers[q.id]===q.a?'correct':'wrong';
+let bankOrder='original';
 let tab='practice',query='',category='all',bankTopic='all',bankType='all',limit=36,lastView='',noticeTimer;
 function toast(text){clearTimeout(noticeTimer);$('#toast').textContent=text;$('#toast').classList.add('visible');noticeTimer=setTimeout(()=>$('#toast').classList.remove('visible'),2400)}
 function select(label,id,entries,val,cls=''){
@@ -39,17 +93,18 @@ function select(label,id,entries,val,cls=''){
 }
 function topicsMenu(all=false){return (all?[['all','All topics']]:[]).concat(topics.slice(1).map((x,i)=>[i+1,'Topic '+(i+1)+' · '+x]))}
 function segment(label,action,entries,active){
- return '<div class="seg" role="group" aria-label="'+label+'">'+entries.map(([id,name])=>'<button data-do="'+action+'" data-value="'+id+'" aria-pressed="'+(active===id)+'">'+name+'</button>').join('')+'</div>'
+ return '<div class="seg" role="group" aria-label="'+label+'">'+entries.map(([id,name])=>'<button type="button" data-do="' +action+'" data-value="'+id+'" aria-pressed="'+(active===id)+'">'+name+'</button>').join('')+'</div>'
 }
 function toolbar(){
  const topic=select('Topic','topic',topicsMenu(),data.topic,'topic');
  const formats=segment('Question type','type',Object.entries(types).map(([id,name])=>[id,name+' <span class="count">'+deck(data.topic,id).length+'</span>']),data.type);
  const modes=segment('Practice mode','mode',[['study',icon('study')+'Study'],['quiz',icon('quiz')+'Quiz']],data.mode);
- return '<div class="toolbar">'+topic+formats+modes+'</div>';
+ return '<div class="toolbar">'+topic+formats+modes+'</div>'+priorityControls();
 }
 function goQuestion(q,mode=data.mode,scroll=true){
  if(!q)return;
- data.topic=q.t;data.type=q.type;data.mode=mode;
+ data.topic=q.t;data.mode=mode;
+ if(data.type!=='num')data.type=q.type;
  const s=session();s.at=q.n;
  if(!matches(q,s)) {s.hidden=false;if(!matches(q,s))s.filter='all'}
  tab='practice';render();
@@ -120,7 +175,7 @@ function practice(exam=null){
    '<button class="btn primary" data-do="'+(exam?'exam-results':'summary')+'">View results</button>';
   card=`<section class="panel quizcard" id="question" tabindex="-1">
   <div class="qhead"><span class="position">Question ${q.n} <span>of ${all.length}</span></span>
-  <span class="tag">${exam?'Topic '+q.t:q.quiz?'From the guide':'Extra practice'}</span>${bookmark(q)}</div>
+  <span class="tag">${exam?'Topic '+q.t:data.type==='num'?(q.type==='tf'?'True / False':'MCQ'):q.quiz?'From the guide':'Extra practice'}</span>${!exam&&data.order!=='original'?rankTag(q,data.type==='num'):exam?.finalExam&&s.done?rankTag(q):''}${bookmark(q)}</div>
   <h2>${esc(q.q)}</h2>
   <div class="answers ${q.type}" role="group" aria-label="Answers">${opts}</div>
   ${reveal?answerKey(q,s):''}
@@ -134,8 +189,8 @@ function practice(exam=null){
  const info=title?'<div class="info">'+icon('quiz')+'<span>'+title+'</span>'+(s.done?'<button class="link" data-do="summary">View results</button>':'')+'</div>':'';
  return (exam?examToolbar(exam):toolbar()+info)+'<div class="layout">'+card+navigatorPanel(list,s,q,all,exam)+'</div>';
 }
-function counts(t,f,m){
- const list=deck(t,f),s=session(key(t,f,m));
+function counts(t,f,m,full=false){
+ const list=full?decks[t+f]:deck(t,f),s=full?record(fullKey(t,f,m)):session();
  const n=kind=>list.filter(q=>outcome(s,q,m)===kind).length;
  return {len:list.length,correct:n('correct'),wrong:n('wrong'),shown:n('shown'),unanswered:n('blank'),reviewed:list.length-n('blank'),done:s.done};
 }
@@ -151,7 +206,7 @@ function summary(){
 }
 function bankPage(){
  return `<div class="pagehead"><h2>Question bank</h2><span class="muted" id="found"></span></div>
- <div class="filters">
+ ${priorityControls(true)}<div class="filters">
  <div class="search">${icon('search')}<input type="search" id="search" aria-label="Search questions" placeholder="Search questions or concepts" value="${esc(query)}"></div>
  ${select('Topic','bankTopic',topicsMenu(true),bankTopic)}
  ${select('Question type','bankType',[['all','Both formats'],...Object.entries(types)],bankType)}
@@ -161,30 +216,34 @@ function bankPage(){
 function showMatches(){
  const search=query.toLowerCase().trim();
  const found=bank.filter(q=>{
-  if(bankTopic!=='all'&&+bankTopic!==q.t||bankType!=='all'&&bankType!==q.type)return false;
-  const result=outcome(session(key(q.t,q.type,'study')),q,'study');
+  if(bankTopic!=='all'&&+bankTopic!==q.t)return false;
+  if(bankType==='num'?!NumberItems.has(q.id):bankType!=='all'&&bankType!==q.type)return false;
+  if(bankOrder==='top'&&(bankType==='num'?q.numericTier:q.tier)!=='High')return false;
+  const result=outcome(record(fullKey(q.t,q.type,'study')),q,'study');
   if(category==='saved'&&!data.saved[q.id]||category==='original'&&!q.quiz||category==='added'&&q.quiz||category==='missed'&&result!=='wrong'||category==='unseen'&&result!=='blank'||category==='answered'&&['blank','shown'].includes(result))return false;
   return !search||[q.label,q.q,topics[q.t],...q.o].join(' ').toLowerCase().includes(search);
  });
+ if(bankOrder!=='original')found.sort((a,b)=>a.t-b.t||(bankType==='num'?a.numericRank-b.numericRank:a.type.localeCompare(b.type)||a.rank-b.rank));
  $('#found').textContent=found.length+' question'+(found.length===1?'':'s');
  let previous='',html='';
  for(const q of found.slice(0,limit)){
-  if(previous!==q.t+q.type){
-   previous=q.t+q.type;
-   html+='<h3 class="grouphead">Topic '+q.t+' · '+esc(topics[q.t])+' <span>'+types[q.type]+'</span></h3>';
+  const group=q.t+(bankType==='num'?'num':q.type);
+  if(previous!==group){
+   previous=group;
+   html+='<h3 class="grouphead">Topic '+q.t+' · '+esc(topics[q.t])+' <span>'+types[bankType==='num'?'num':q.type]+'</span></h3>';
   }
-  html+='<div class="result"><button data-do="open" data-value="'+q.id+'"><span class="ordinal">'+q.n+'</span><span>'+esc(q.q)+'<small>'+esc(q.label)+' · '+(q.quiz?'From the guide':'Extra practice')+' · '+q.p.map(n=>'p. '+n).join(', ')+'</small></span></button>'+bookmark(q)+'</div>';
+  html+='<div class="result"><button data-do="open" data-value="'+q.id+'"><span class="ordinal">'+(bankOrder==='original'?q.n:'#'+(bankType==='num'?q.numericRank:q.rank))+'</span><span>'+esc(q.q)+'<small>'+(bankOrder==='original'?'':(bankType==='num'?q.numericTier:q.tier)+' priority · ')+(bankType==='num'?types[q.type]+' · ':'')+esc(q.label)+' · '+(q.quiz?'From the guide':'Extra practice')+' · '+q.p.map(n=>'p. '+n).join(', ')+'</small></span></button>'+bookmark(q)+'</div>';
  }
  $('#matches').innerHTML=html+(found.length>limit?'<button class="btn light more" data-do="more">Show more questions</button>':'')+(!found.length?'<div class="empty"><h3>No matching questions</h3><button class="btn light" data-do="clearBank">Clear filters</button></div>':'');
 }
 let progressMode=data.mode;
 function progressPage(){
  const m=progressMode;
- const results=topics.slice(1).map((title,i)=>[counts(i+1,'mcq',m),counts(i+1,'tf',m)]);
+ const results=topics.slice(1).map((title,i)=>[counts(i+1,'mcq',m,true),counts(i+1,'tf',m,true)]);
  const sum=prop=>results.flat().reduce((a,b)=>a+b[prop],0);
  const attempts=sum('correct')+sum('wrong');
  return '<div class="pagehead"><h2>Progress</h2>'+segment('Progress mode','progressMode',[['study','Study'],['quiz','Quiz']],m)+'</div>'+
- '<div class="stats">'+[[sum('reviewed')+' / '+bank.length,m==='quiz'?'Answered':'Reviewed'],[attempts?Math.round(sum('correct')/attempts*100)+'%':'—',m==='quiz'?'Accuracy on graded answers':'Accuracy on attempts'],[Object.values(data.saved).filter(Boolean).length,'Bookmarks']].map(([v,l])=>'<div><strong>'+v+'</strong>'+l+'</div>').join('')+'</div>'+
+ (m==='quiz'?'<p class="muted">Full topic quizzes only. Filtered quizzes, Numbers and shuffles keep separate scores.</p>':'')+'<div class="stats">'+[[sum('reviewed')+' / '+bank.length,m==='quiz'?'Answered':'Reviewed'],[attempts?Math.round(sum('correct')/attempts*100)+'%':'—',m==='quiz'?'Accuracy on graded answers':'Accuracy on attempts'],[Object.values(data.saved).filter(Boolean).length,'Bookmarks']].map(([v,l])=>'<div><strong>'+v+'</strong>'+l+'</div>').join('')+'</div>'+
  '<div class="progress-table">'+results.map((pair,i)=>'<div class="progressrow"><div><small>Topic '+(i+1)+'</small><h3>'+esc(topics[i+1])+'</h3></div>'+pair.map((c,j)=>'<button data-do="section" data-value="'+(i+1)+'-'+(j?'tf':'mcq')+'"><span>'+types[j?'tf':'mcq']+'<b>'+(m==='quiz'&&c.done?c.correct+' / '+c.len+' correct':c.reviewed+' / '+c.len)+'</b></span><span class="meter"><i style="width:'+100*(c.done?c.correct:c.reviewed)/c.len+'%"></i></span></button>').join('')+'</div>').join('')+'</div>';
 }
 function render(){
@@ -203,29 +262,32 @@ function render(){
  }
  $('#notice').textContent=tab==='exams'&&examStorageError?'Browser storage is unavailable or full. New exam progress may be lost when you close this page.':'';
  if(tab==='bank')showMatches();
- const path=tab==='practice'?'practice/'+data.topic+'/'+data.type+'/'+session().at+'/'+data.mode:activeExam?'exams/'+activeExam.id:tab;
+ const path=tab==='practice'?'practice/'+data.topic+'/'+data.type+'/'+session().at+'/'+data.mode+'/'+data.order+'/'+(data.includeNumbers?'all':'exclude'):activeExam?'exams/'+activeExam.id:tab==='exams'&&examSetup.finalExam?'final':tab;
  lastView='#'+path;
  if(location.hash!==lastView)history.replaceState(null,'',lastView);
  if(tab!=='exams')persist();
  else $('#storage').textContent=examStorageError?'Exam progress may be temporary':'Shuffles saved on this device';
 }
 function route(){
- const [view,t,f,n,m]=location.hash.slice(1).split('/');
+ const [view,t,f,n,m,order,num]=location.hash.slice(1).split('/');
  if(view==='page'){
   if(!lastView)render();
   if(!location.hash.startsWith('#page/'))history.replaceState(null,'','#page/'+t);
   openGuide(+t);return
  }
  if($('#reader').open)$('#reader').close();
- tab=['practice','bank','progress','exams'].includes(view)?view:'practice';
+ tab=view==='final'?'exams':['practice','bank','progress','exams'].includes(view)?view:'practice';
+ if(view==='final'&&!examSetup.finalExam)setExamStyle(true);
  activeExam=null;
  if(tab==='exams'){
   loadExamList();
   activeExam=examList.get(+t)||null;
   if(t&&!activeExam)toast('Shuffle unavailable in this browser');
  }
- if(tab==='practice'&&topics[+t]&&['mcq','tf'].includes(f)&&['quiz','study'].includes(m)){
-  const list=deck(+t,f); if(+t===data.topic&&f===data.type&&m===data.mode&&+n===session().at){render();return} goQuestion(list[+n-1]||list[0],m,false);return
+ if(tab==='practice'&&topics[+t]&&['mcq','tf','num'].includes(f)&&['quiz','study'].includes(m)){
+  data.order=orders.some(([v])=>v===order)?order:'original';data.includeNumbers=num!=='exclude';
+  data.type=f;data.topic=+t;data.mode=m;
+  const list=deck(+t,f); if(+n===session().at){render();return} goQuestion(list[+n-1]||list[0],m,false);return
  }
  render()
 }
@@ -238,13 +300,19 @@ function dispatch(cmd,v){
  case 'save':data.saved[v]=!data.saved[v];if(activeExam)persist();toast(data.saved[v]?'Question bookmarked':'Bookmark removed');break;
  case 'jump':goQuestion(deck()[+v-1]);return;
  case 'clear':s.filter='all';s.hidden=false;break;
- case 'open':goQuestion(bank.find(x=>x.id===v),'study');return;
- case 'section':{const [t,f]=v.split('-');data.topic=+t;data.type=f;data.mode=progressMode;tab='practice';render();window.scrollTo(0,0);return}
- case 'retry':if(data.mode==='study'&&q){delete s.answers[q.id];s.hidden=false;if(s.filter==='missed')s.filter='all';render();focusQuestion()}return;
+ case 'ranking':rankHelp();return;
+ case 'open':{
+  const item=examIndex.get(v);
+  data.order=bankOrder;data.includeNumbers=true;data.type=bankType==='num'?'num':item.type;
+  goQuestion(deck(item.t,data.type).find(x=>x.id===v),'study');return;
+ }
+ case 'section':{const [t,f]=v.split('-');data.topic=+t;data.type=f;data.mode=progressMode;data.order='original';data.includeNumbers=true;tab='practice';render();window.scrollTo(0,0);return}
+ case 'retry':if(data.mode==='study'&&q){delete studyAnswers(q)[q.id];delete s.answers[q.id];s.hidden=false;if(s.filter==='missed')s.filter='all';render();focusQuestion()}return;
  case 'reveal':
  case 'choose':
   if(!q||!matches(q,s)||s.done||!live&&answered(s,q)||cmd==='reveal'&&live)return;
   s.answers[q.id]=cmd==='reveal'?-1:+v;
+  if(!live)studyAnswers(q)[q.id]=s.answers[q.id];
   render();
   if(!live){
    const el=$('.feedback');
@@ -258,13 +326,13 @@ function dispatch(cmd,v){
  case 'summary':summary();return;
  case 'cancel':$('#prompt').close();return;
  case 'reset':
-  ask(data.mode==='quiz'?'Retake this quiz?':'Restart this section?',`<p>This clears only your ${data.mode} answers for Topic ${data.topic} · ${types[data.type]}. Your bookmarks and other sections stay saved.</p>`,[['cancel','Cancel'],['confirmReset','Restart','primary']]);return;
- case 'confirmReset':$('#prompt').close();delete data.sessions[key()];render();focusQuestion();return;
+  ask(data.mode==='quiz'?'Retake this quiz?':'Restart this section?',`<p>This clears the current set of ${data.mode} answers for Topic ${data.topic} · ${types[data.type]}. Your bookmarks stay saved. Study answers for the same questions are shared across views.</p>`,[['cancel','Cancel'],['confirmReset','Restart','primary']]);return;
+ case 'confirmReset':$('#prompt').close();if(data.mode==='study')for(const item of deck())delete studyAnswers(item)[item.id];delete data.sessions[key()];render();focusQuestion();return;
  case 'review':$('#prompt').close();s.filter='missed';s.hidden=false;s.at=1;render();focusQuestion();return;
  case 'continue':$('#prompt').close();s.filter='all';s.hidden=false;s.at=(deck().find(x=>!answered(s,x))||deck()[0]).n;render();focusQuestion();return;
  case 'progressMode':progressMode=v;break;
  case 'more':limit+=48;showMatches();return;
- case 'clearBank':limit=36;query='';bankTopic=bankType=category='all';break;
+ case 'clearBank':bankOrder='original';limit=36;query='';bankTopic=bankType=category='all';break;
  case 'exitGuide':closeGuide();return;
  case 'prevPage':openGuide(data.page-1);return;
  case 'nextPage':openGuide(data.page+1);return;
@@ -279,6 +347,7 @@ document.addEventListener('click',e=>{
  if(a){
   e.preventDefault();const h=a.getAttribute('href');
   if(h.startsWith('#page/')){
+   if($('#prompt').open)$('#prompt').close();
    openGuide(a.id==='guide'?data.page:+h.split('/')[1]);return;
   }
   if(h==='#progress')progressMode=data.mode;
@@ -289,6 +358,9 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
  const id=e.target.id,v=e.target.value;
  if(id==='topic')data.topic=+v;
+ else if(id==='order')data.order=v;
+ else if(id==='bankOrder')bankOrder=v;
+ else if(id==='includeNumbers')data.includeNumbers=e.target.checked;
  else if(id==='hide'&&activeExam){examAction('exam-hide',e.target.checked);return}
  else if(id==='hide')session().hidden=e.target.checked;
  else if(id==='filter')session().filter=v;

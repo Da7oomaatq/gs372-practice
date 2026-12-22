@@ -4,7 +4,19 @@ A self-paced question bank based on *Principles of Nonprofit Management — Comp
 
 [Open Studybank](https://da7oomaatq.github.io/gs372-practice/) · [Start a shuffled exam](https://da7oomaatq.github.io/gs372-practice/#exams)
 
+## Exam priorities and Numbers
+
+[Ranked practice](https://da7oomaatq.github.io/gs372-practice/#practice/1/mcq/1/study/ranked/all) · [Numbers](https://da7oomaatq.github.io/gs372-practice/#practice/1/num/1/study/ranked/all) · [Final exam](https://da7oomaatq.github.io/gs372-practice/#final)
+
+Choose **Most likely first** to work down the ranked list in each chapter or **High priority only** for a shorter first pass. Each chapter has 12 high-priority MCQs and 8 high-priority true/false questions, giving 240 in total. The question bank supports both views. The default order still follows the original bank.
+
+These are editorial estimates of study value. The course guide’s exam traps, practice quizzes and learning objectives informed the ordering in `priority.js`. Narrower details generally come later. The ranking has no official exam weighting or past-paper probabilities. **How ranks work** links to the chapter review pages in Practice.
+
+**Numbers** groups 173 existing questions involving calculations, dates, rates, counts, thresholds and interpretation of figures. Its own ranking puts arithmetic first and marks the top third of each chapter high. Uncheck **Include number questions** to leave those items out of ordinary practice. The bank and shuffles still contain 1,000 unique questions. Study answers follow the same question across views. Quizzes for subsets have independent scores. Progress shows the full chapter quizzes.
+
 ## Shuffled exams
+
+**Final exam** starts with 24 MCQs and 12 true/false questions, with all earlier shuffle questions excluded by default. You can change the sizes and exclusion rule. After exclusions, the sampler balances topics and starts with the highest available tier per topic and format. It favors distinct concepts within a tier and draws randomly from up to three leading candidates. It uses the next tier if needed and never silently reintroduces excluded IDs. Numbers stay mixed into both exam styles.
 
 Open **Exams** and start a numbered shuffle. The default exam draws 24 multiple-choice and 12 true/false questions across all 12 topics. Change either count, set one to zero for a single section, or choose **Use all available** for the entire eligible bank. The sampler balances topics as far as availability allows and randomizes the order within each section. It also shuffles MCQ answer choices.
 
@@ -56,6 +68,6 @@ Page references use the 182-page PDF numbering, including the front cover. The f
 
 Serve the repository root over HTTP, for example with `python3 -m http.server 8000`, then visit [localhost](http://localhost:8000). No package installation or build is required. The site uses static files in the repository root. The server must serve JavaScript modules with the correct MIME type.
 
-Run `node validate.cjs` to check the questions and source-page coverage. Run `node validate-shuffles.cjs` to check randomized grading, topic coverage, exclusions and attempt independence. The bank uses stable IDs. Each entry has a topic `t`, concept `label`, question `q`, options `o`, zero-based answer `a`, explanation `e` and lesson pages `p`. The optional `quiz` field identifies the original quiz page. The optional `source` field preserves the guide’s adaptation tag.
+Run `node validate-priority.cjs` to check priorities, numerical coverage and final-exam sampling. Run `node validate.cjs` to check the questions and source-page coverage. Run `node validate-shuffles.cjs` to check randomized grading, topic coverage, exclusions and attempt independence. The bank uses stable IDs. Each entry has a topic `t`, concept `label`, question `q`, options `o`, zero-based answer `a`, explanation `e` and lesson pages `p`. The optional `quiz` field identifies the original quiz page. The optional `source` field preserves the guide’s adaptation tag.
 
 The guide's back-cover artwork appears in the banner. PDF.js and the DM Sans and Lora fonts are included locally with their license files in `vendor/`.

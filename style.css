@@ -329,3 +329,56 @@ body:has(dialog[open]){overflow:hidden}
  .pagehead:has(.history-jump) h2{font-size:1.2rem}
  .attempt-details .muted{font-size:.79rem}
 }
+
+/* Exam priority and the mixed Numbers deck */
+.toolbar{margin-bottom:12px}
+.priority-controls{display:flex;align-items:center;gap:12px 22px;flex-wrap:wrap;margin:0 0 18px}
+.priority-controls .select{min-width:195px}
+.priority-controls select{font-weight:700;color:var(--teal)}
+.include-num{display:flex;align-items:center;gap:9px;cursor:pointer;font-size:.93rem}
+.include-num input{width:18px;height:18px;accent-color:var(--teal);margin:0}
+.priority-controls .link{margin-left:auto;font-size:.89rem}
+.rank-tag{padding:4px 9px;border-radius:6px;font-size:.82rem;font-weight:bold;background:#edf1f6;color:#466074;white-space:nowrap}
+.rank-tag.High{color:#07594f;background:#dbf3ea}
+.rank-tag.Medium{color:#875011;background:#fdf0d7}
+.qhead:has(.rank-tag){flex-wrap:wrap;gap:8px}
+.exam-style{margin:18px 0 12px}
+.builder .exam-intro{margin-bottom:18px;line-height:1.5}
+.result .ordinal{width:auto;min-width:35px;padding:4px}
+@media(max-width:1040px){
+ .toolbar{grid-template-columns:1fr max-content}.topic{grid-column:1/-1}
+}
+@media(max-width:750px){
+ .toolbar{grid-template-columns:minmax(0,1fr) max-content}
+ .toolbar .count{display:none}
+ .toolbar .seg button{font-size:.85rem;padding-inline:7px}
+ .priority-controls{gap:8px 12px}
+ .priority-controls small,.include-num{order:3;width:100%}
+ .priority-controls .select{min-width:0;flex:1}
+ .priority-controls select{font-size:.88rem;padding-left:10px}
+ .priority-controls .link{font-size:.82rem}
+}
+@media(max-width:575px){
+ .toolbar{grid-template-columns:minmax(0,1fr) 120px}
+ .toolbar .seg button{padding-inline:3px;font-size:.81rem}
+ .toolbar .seg button .icon{display:none}
+ .toolbar .seg:nth-child(2) button:first-child{font-size:0}
+ .toolbar .seg:nth-child(2) button:first-child:before{content:"MCQ";font-size:.81rem}
+ .quizcard .qhead:has(.rank-tag) .tag{display:none}
+ .rank-tag{font-size:.75rem;padding-inline:6px}
+ .exam-toolbar h2{font-size:1.14rem}
+}
+@media(max-width:420px){
+ .toolbar{grid-template-columns:1fr}
+ .toolbar .seg button{font-size:.86rem}
+ .toolbar .seg button .count{display:inline;font-size:.79rem}
+ .toolbar .seg:last-child .icon{display:inline-block}
+ .toolbar .seg:nth-child(2) button:first-child:before{font-size:.86rem}
+ .priority-controls select{padding-right:26px;font-size:.82rem}
+ .priority-controls .select .icon{right:7px}
+}
+@media(max-width:350px){
+ .toolbar .seg button .count{display:none}
+ .priority-controls .link{font-size:.73rem}
+ .exam-toolbar .btn{padding-inline:9px}
+}

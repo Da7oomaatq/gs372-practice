@@ -4,7 +4,7 @@ const examPrefix = 'studybank.gs372.shuffle.v1.';
 const examList = new Map();
 const examIndex = new Map(bank.map(q => [q.id, q]));
 let activeExam = null, examStorageError = false;
-const examSetup = {mcq:24, tf:12, policy:'keep', source:'all'};
+const examSetup = {mcq:24, tf:12, policy:'keep', source:'all', finalExam:false};
 
 function loadExamList() {
   try {
@@ -25,6 +25,13 @@ function saveExam(a) {
 }
 function sortedAttempts() { return [...examList.values()].sort((a,b) => b.id - a.id); }
 function nextExamNumber() { return (sortedAttempts()[0]?.id || 0) + 1; }
+function setExamStyle(finalExam) {
+  examSetup.finalExam=finalExam;
+  examSetup.policy=finalExam?'used':'keep';
+  examSetup.source='all';
+  examSetup.mcq=24;
+  examSetup.tf=12;
+}
 function availableQuestions() {
   return Shuffle.eligible(bank, examList.values(), examSetup.policy, examSetup.source);
 }
@@ -35,7 +42,7 @@ function attemptRow(a) {
   return `<article class="attempt">
     <div class="attempt-line"><h3>Shuffle ${a.id}</h3><small>${esc(date)}</small>
       <span class="tag ${a.submitted?'graded':''}">${a.submitted?'Submitted':'In progress'}</span></div>
-    <div class="attempt-details"><div><div class="muted">${n} MCQ · ${t} True / False</div>
+    <div class="attempt-details"><div><div class="muted">${a.finalExam?'Final exam · ':''}${n} MCQ · ${t} True / False</div>
       <strong>${a.submitted?c.percentage+'% · '+c.correct+' / '+c.total+' correct':c.answered+' / '+c.total+' answered'}</strong></div>
       <a class="btn light" href="#exams/${a.id}" aria-label="${a.submitted?'Review':'Resume'} Shuffle ${a.id}">${a.submitted?'Review':'Resume'}</a>
     </div>
@@ -58,7 +65,8 @@ function examDashboard() {
   <div class="exam-columns">
     <form class="panel builder" id="new-exam" novalidate>
       <div class="exam-heading"><span class="exam-icon">${icon('shuffle')}</span><h3>New shuffle</h3></div>
-      <p class="muted">Draw from all 12 topics in two separately shuffled sections. Set either count to 0 to skip it.</p>
+      <div class="exam-style">${segment('Exam style','exam-style',[['random','Random'],['final','Final exam']],setup.finalExam?'final':'random')}</div>
+      <p class="muted exam-intro">${setup.finalExam?'Prioritize likely exam topics across all 12 chapters. If a question is excluded, the next best available questions take its place. These are study estimates.':'Draw from all 12 topics in two separately shuffled sections. Set either count to 0 to skip it.'}</p>
       <div class="exam-sizes">${fields}</div>
       <div class="size-shortcuts"><button type="button" class="link" data-do="exam-default">24 MCQ + 12 T/F</button>
         <button type="button" class="link" data-do="exam-full">Use all available</button></div>
@@ -91,11 +99,13 @@ function updateBuilder() {
     else size += n;
   }
   const message = $('#pool-message');
+  const high = pools.mcq.concat(pools.tf).filter(q=>q.tier==='High').length;
+  const extra = examSetup.finalExam ? ' · '+high+' high-priority items available. Each topic uses its best remaining questions first.' : '';
   message.classList.toggle('invalid', !valid || !size);
   message.textContent = !remaining ? 'No questions left. Allow repeats or change the exclusion rule.' :
     !valid ? 'Enter whole numbers within the available counts, or use all available.' :
     !size ? 'Choose at least one question.' :
-    size+' question'+(size===1?'':'s')+' · '+(bank.length-remaining)+' excluded';
+    size+' question'+(size===1?'':'s')+' · '+(bank.length-remaining)+' excluded'+extra;
   $('#start-exam').disabled = !valid || !size;
   return valid && size ? pools : null;
 }
@@ -113,7 +123,9 @@ function startExam() {
   const pools = updateBuilder();
   if (!pools) return;
   const sizes = {mcq:$('#size-mcq').valueAsNumber, tf:$('#size-tf').valueAsNumber};
-  const a = Shuffle.create(nextExamNumber(), pools, sizes);
+  const eligible = new Set([...pools.mcq,...pools.tf].map(q=>q.id));
+  const previous = bank.filter(q=>!eligible.has(q.id)).map(q=>q.concept);
+  const a = Shuffle.create(nextExamNumber(), pools, sizes, examSetup.finalExam, previous);
   Object.assign(examSetup, sizes);
   saveExam(a);
   history.pushState(null,'','#exams/'+a.id);
@@ -127,7 +139,7 @@ function examToolbar(a) {
     return [f,types[f]+' <span class="exam-count">'+(a.submitted?result.correct:result.answered)+'/'+result.total+'</span>'];
   });
   return `<div class="exam-toolbar">
-    <div><h2>Shuffle ${a.id}</h2><small>${a.submitted?c.percentage+'% · '+c.correct+' / '+c.total+' correct':c.answered+' / '+c.total+' answered'}</small></div>
+    <div><h2>${a.finalExam?'Final · ':''}Shuffle ${a.id}</h2><small>${a.submitted?c.percentage+'% · '+c.correct+' / '+c.total+' correct':c.answered+' / '+c.total+' answered'}</small></div>
     ${segment('Exam section','exam-type',groups,a.type)}
     <a href="#exams" class="btn light">${a.submitted?'All shuffles':examStorageError?'Back to shuffles':'Save & exit'}</a>
   </div>
@@ -147,6 +159,10 @@ function examSummary(a) {
 }
 
 function examAction(cmd, v) {
+  if (cmd==='exam-style') {
+    if(examSetup.finalExam!==(v==='final')) { setExamStyle(v==='final');render(); }
+    return;
+  }
   if (cmd==='exam-history') {
     $('#attempts').scrollIntoView({block:'start'});
     $('#attempts').focus({preventScroll:true});
